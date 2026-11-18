@@ -57,7 +57,7 @@
     bass: $('#bass'), voice: $('#voice'), treble: $('#treble'),
     limiter: $('#limiter'), reset: $('#reset'), inherit: $('#inherit'),
     status: $('#status'), clip: $('#clip'), marks: $('#marks'),
-    captureBtn: $('#captureBtn'), captureLink: $('#captureLink'), captureHint: $('#captureHint')
+    captureSeg: $('#captureSeg'), captureHint: $('#captureHint')
   };
 
   function paintRange(input) {
@@ -132,6 +132,7 @@
     $$('[data-dynamics]').forEach((b) => b.classList.toggle('on', b.dataset.dynamics === s.dynamics));
     el.limiter.checked = s.limiter;
     renderScope();
+    renderCapture();
   }
 
   /* ---------- Interactions ---------- */
@@ -181,10 +182,19 @@
     $$('[data-dynamics]').forEach((b) => b.addEventListener('click', () => update({ dynamics: b.dataset.dynamics })));
     el.limiter.addEventListener('change', () => update({ limiter: el.limiter.checked }));
 
-    el.captureBtn.addEventListener('click', toggleCapture);
-    el.captureLink.addEventListener('click', toggleCapture);
+    // Capture d'onglet : Auto / Oui / Non (mémorisé avec les réglages du site). Un clic sert aussi de « réessayer ».
+    $$('[data-capture]').forEach((b) => b.addEventListener('click', () => {
+      const v = b.dataset.capture;
+      capture.error = '';
+      update({ capture: v === 'on' ? true : v === 'off' ? false : null });
+      reconcile();
+    }));
 
-    el.reset.addEventListener('click', () => update({ ...AS.DEFAULTS }));
+    el.reset.addEventListener('click', async () => {
+      update({ ...AS.DEFAULTS });
+      capture.error = '';
+      if (capture.on) await setCapture(false); // « Réinitialiser » rend aussi le son natif à l'onglet
+    });
     el.inherit.addEventListener('click', async () => {
       if (!state.host) return;
       clearTimeout(saveTimer); saveTimer = 0;
@@ -258,14 +268,19 @@
 
   // Pour les vidéos que le navigateur interdit de traiter directement (DRM comme Netflix, autre domaine) :
   // on capture tout le son de l'onglet, on le traite, puis on le rejoue.
-  const capture = { on: false, pending: false, error: '' };
+  // Réglage « capture » (Auto / Oui / Non) : dans les réglages du site. Ici : l'état en cours de l'onglet.
+  //   on : l'onglet est capturé ; known : on a interrogé le service worker ; error : dernier échec (bloque les
+  //   nouvelles tentatives automatiques jusqu'à un clic de l'utilisateur).
+  const capture = { on: false, pending: false, known: false, error: '' };
   const capLevels = { port: null, lastTry: 0, t: 0, rmsL: 0, rmsR: 0, peakL: 0, peakR: 0 };
 
   async function pollCaptured() {
     if (!state.tab || !state.host || capture.pending) return;
     try {
       const r = await chrome.runtime.sendMessage({ type: 'is-captured', tabId: state.tab.id });
+      if (capture.pending) return;
       capture.on = !!(r && r.captured);
+      capture.known = true;
     } catch (e) { /* service worker en cours de réveil */ }
   }
 
@@ -280,45 +295,65 @@
     port.onDisconnect.addListener(() => { void chrome.runtime.lastError; capLevels.port = null; });
   }
 
-  async function toggleCapture() {
-    if (capture.pending || !state.tab || !state.host) return;
+  let lastAgg = { blockedCors: 0, blockedDrm: 0, blockedBusy: 0 };
+  const blockedNow = () => lastAgg.blockedCors + lastAgg.blockedDrm + lastAgg.blockedBusy > 0;
+
+  // Réglages réellement appliqués à ce site : ceux du site s'il en a, sinon « Partout » (en cours de modification
+  // si c'est la portée affichée).
+  const effectiveNow = () => (state.scope === 'site' || !state.site ? state.current : state.site);
+
+  async function setCapture(want) {
+    if (capture.pending || !state.tab || !state.host || want === capture.on) return;
     capture.pending = true;
     capture.error = '';
+    renderCapture();
     try {
-      if (capture.on) {
-        const r = await chrome.runtime.sendMessage({ type: 'capture-stop', tabId: state.tab.id });
-        if (!r || !r.ok) throw new Error(r && r.error);
-        capture.on = false;
-      } else {
-        // Doit être appelé ici (popup ouvert = extension « invoquée » sur cet onglet).
+      if (saveTimer) await flush(); // le service worker relit les réglages : ils doivent être enregistrés
+      if (want) {
+        // Doit être appelé ici : le popup ouvert vaut « invocation » de l'extension sur cet onglet (activeTab).
         const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: state.tab.id });
         const r = await chrome.runtime.sendMessage({ type: 'capture-start', tabId: state.tab.id, host: state.host, streamId });
         if (!r || !r.ok) throw new Error(r && r.error);
-        capture.on = true;
+      } else {
+        const r = await chrome.runtime.sendMessage({ type: 'capture-stop', tabId: state.tab.id });
+        if (!r || !r.ok) throw new Error(r && r.error);
       }
+      capture.on = want;
     } catch (e) {
       capture.error = String((e && e.message) || e || 'Capture impossible').replace(/^Error: /, '');
     }
     capture.pending = false;
-    renderCapture(lastAgg);
+    renderCapture();
   }
 
-  let lastAgg = { blockedCors: 0, blockedDrm: 0, blockedBusy: 0 };
-  function renderCapture(a) {
-    const blocked = a.blockedCors + a.blockedDrm + a.blockedBusy > 0;
-    const show = !!state.host && (capture.on || blocked || !!capture.error);
-    el.captureBtn.hidden = !show;
-    el.captureBtn.disabled = capture.pending;
-    el.captureBtn.classList.toggle('on', capture.on);
-    el.captureBtn.textContent = capture.pending ? '…' : capture.on ? 'Arrêter la capture d’onglet' : 'Activer le mode capture';
-    el.captureLink.textContent = capture.on ? 'Arrêter la capture' : 'Capture d’onglet';
-    el.captureLink.disabled = capture.pending || !state.host;
-    el.captureHint.hidden = !show;
-    el.captureHint.textContent = capture.error
-      ? `Impossible : ${capture.error}`
-      : capture.on
-        ? 'Tout le son de l’onglet passe par AmpliSon.'
-        : 'Traite tout le son de l’onglet. Un léger décalage son/image est possible.';
+  // Met l'état réel de la capture en accord avec ce que demandent les réglages (Auto / Oui / Non).
+  function reconcile() {
+    if (capture.pending || capture.error || !capture.known || !state.tab || !state.host) return;
+    const want = AS.wantsCapture(effectiveNow(), blockedNow(), capture.on);
+    if (want !== capture.on) setCapture(want);
+  }
+
+  function renderCapture() {
+    const v = state.current.capture === true ? 'on' : state.current.capture === false ? 'off' : 'auto';
+    $$('[data-capture]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.capture === v);
+      b.disabled = capture.pending;
+    });
+    $('[data-tab="capture"]').classList.toggle('live', capture.on);
+
+    const s = effectiveNow();
+    let text, cls = '';
+    if (capture.pending) text = 'Démarrage de la capture…';
+    else if (capture.error) { text = `Impossible : ${capture.error}. Cliquez sur un choix pour réessayer.`; cls = 'warn'; }
+    else if (!state.host) text = 'Disponible uniquement sur une page web.';
+    else if (capture.on) { text = 'Capture active : tout le son de l’onglet passe par AmpliSon. Léger décalage son/image possible.'; cls = 'ok'; }
+    else if (s.capture === false) text = 'Désactivée sur ce site : les vidéos protégées ne seront pas traitées.';
+    else if (!s.enabled) text = 'En pause : AmpliSon est désactivé (bouton ⏻).';
+    else if (s.capture === true) text = 'Démarre dès l’ouverture du panneau sur ce site.';
+    else if (blockedNow()) { text = 'Vidéo protégée détectée : modifiez un réglage de son, la capture démarre seule.'; cls = 'warn'; }
+    else text = 'Se déclenche seule dès qu’une vidéo est protégée (Netflix, Disney+…).';
+    el.captureHint.textContent = text;
+    el.captureHint.className = 'hint ' + cls;
   }
 
   const toPct = (v) => {
@@ -372,10 +407,14 @@
   function setStatus(a) {
     let text, cls = '';
     lastAgg = a;
-    renderCapture(a);
+    reconcile();
+    renderCapture();
     const n = (k, one, many) => `${k} ${k > 1 ? many : one}`;
+    const noCapture = effectiveNow().capture === false;
     if (!state.host) { text = 'Ouvrez une page web pour utiliser AmpliSon.'; }
-    else if (capture.on) { text = '● Mode capture actif · tout l’onglet est traité'; cls = 'ok'; }
+    else if (capture.pending) { text = 'Démarrage de la capture d’onglet…'; }
+    else if (capture.on) { text = '● Capture d’onglet active · tout l’onglet est traité'; cls = 'ok'; }
+    else if (capture.error) { text = `Capture impossible : ${capture.error}`; cls = 'warn'; }
     else if (state.blocked) { text = 'Cette page interdit les extensions : AmpliSon ne peut pas agir ici.'; cls = 'warn'; }
     else if (!frames.size) { text = 'Branchement sur la page…'; }
     else if (a.hooked > 0) {
@@ -384,9 +423,9 @@
       if (nb) text += ` · ${nb} bloqué${nb > 1 ? 's' : ''}`;
       cls = 'ok';
     }
-    else if (a.blockedDrm > 0) { text = 'Vidéo protégée (DRM) : le navigateur interdit toute amplification sur cette vidéo.'; cls = 'warn'; }
-    else if (a.blockedCors > 0) { text = 'Source bloquée : la vidéo vient d’un autre domaine, le boost est impossible dessus.'; cls = 'warn'; }
-    else if (a.blockedBusy > 0) { text = 'Ce lecteur utilise déjà son propre traitement audio : AmpliSon ne peut pas s’y brancher.'; cls = 'warn'; }
+    else if (a.blockedDrm > 0) { text = noCapture ? 'Vidéo protégée (DRM) : capture d’onglet désactivée pour ce site.' : 'Vidéo protégée (DRM) : modifiez un réglage, la capture d’onglet démarre seule.'; cls = 'warn'; }
+    else if (a.blockedCors > 0) { text = noCapture ? 'Source d’un autre domaine : capture d’onglet désactivée pour ce site.' : 'Source d’un autre domaine : modifiez un réglage, la capture d’onglet démarre seule.'; cls = 'warn'; }
+    else if (a.blockedBusy > 0) { text = noCapture ? 'Lecteur au traitement audio propre : capture d’onglet désactivée pour ce site.' : 'Lecteur au traitement audio propre : modifiez un réglage, la capture d’onglet démarre seule.'; cls = 'warn'; }
     else if (a.needGesture) { text = 'Cliquez une fois sur la page ou la vidéo pour activer l’amplification.'; cls = 'warn'; }
     else if (a.found > 0) { text = `${n(a.found, 'média détecté', 'médias détectés')} · ${AS.isNeutral(state.current) ? 'modifiez un réglage pour l’activer' : 'en attente de lecture'}`; }
     else { text = 'Aucun média détecté sur cette page.'; }

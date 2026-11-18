@@ -14,7 +14,8 @@
     voice: 0,            // dB, -12 … +12 (zone des voix, ~2,5 kHz)
     treble: 0,           // dB, -12 … +12
     dynamics: 'off',     // off | light | medium | strong (compresseur « mode nuit »)
-    limiter: true        // limiteur anti-saturation
+    limiter: true,       // limiteur anti-saturation
+    capture: null        // capture d'onglet : null = auto (si la vidéo est protégée), true = toujours, false = jamais
   });
 
   const CHANNELS = Object.freeze(['stereo', 'mono', 'left', 'right', 'swap']);
@@ -51,7 +52,8 @@
       voice: Math.round(clamp(r.voice, -12, 12, d.voice)),
       treble: Math.round(clamp(r.treble, -12, 12, d.treble)),
       dynamics: DYNAMICS.includes(r.dynamics) ? r.dynamics : d.dynamics,
-      limiter: typeof r.limiter === 'boolean' ? r.limiter : d.limiter
+      limiter: typeof r.limiter === 'boolean' ? r.limiter : d.limiter,
+      capture: typeof r.capture === 'boolean' ? r.capture : d.capture
     };
   }
 
@@ -61,6 +63,19 @@
       s.boost === 100 && s.channel === 'stereo' && s.balance === 0 &&
       s.bass === 0 && s.voice === 0 && s.treble === 0 && s.dynamics === 'off'
     );
+  }
+
+  /**
+   * L'onglet doit-il être traité par capture ?
+   * blocked : le navigateur interdit de traiter l'audio directement (DRM, autre domaine…) ; on : capture déjà active.
+   * Une capture déjà active ne s'arrête pas toute seule quand les réglages redeviennent neutres
+   * (sinon elle couperait/relancerait en plein glissement du curseur de volume) : seuls « Non » et le bouton
+   * marche/arrêt l'arrêtent.
+   */
+  function wantsCapture(s, blocked, on) {
+    if (!s.enabled || s.capture === false) return false;
+    if (s.capture === true || on) return true;
+    return !!blocked && !isNeutral(s);
   }
 
   function matchPreset(s) {
@@ -111,7 +126,7 @@
 
   Object.assign(NS, {
     DEFAULTS, CHANNELS, DYNAMICS, PRESETS, KEY_GLOBAL, KEY_UI, siteKey,
-    normalize, isNeutral, matchPreset, applyPreset, hostFromUrl, topHostname,
+    normalize, isNeutral, wantsCapture, matchPreset, applyPreset, hostFromUrl, topHostname,
     load, saveGlobal, saveSite, forgetSite
   });
 })();

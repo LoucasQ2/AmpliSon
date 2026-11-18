@@ -71,6 +71,62 @@ async function stopCapture(tabId) {
   await closeOffscreenIfIdle();
 }
 
+/* ---------- Capture automatique depuis un raccourci clavier ---------- */
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Une page est « bloquée » quand le navigateur interdit de traiter son audio directement (DRM, autre domaine…).
+// Le script de contenu (même monde isolé que executeScript) tient ce compte.
+async function pageBlocked(tabId) {
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => {
+        const inst = globalThis.__amplisonInstance;
+        if (!inst || !inst.alive()) return 0;
+        const s = inst.debug.status();
+        return s.blockedCors + s.blockedDrm + s.blockedBusy;
+      }
+    });
+    return res.some((r) => r.result > 0);
+  } catch (e) { return false; }
+}
+
+// Met la capture de l'onglet en accord avec les réglages du site (Auto / Oui / Non). Un raccourci clavier compte
+// comme « invocation » de l'extension : getMediaStreamId est donc autorisé ici. Renvoie 'started' | 'stopped' | null.
+const syncing = new Map(); // tabId → file d'attente : jamais deux démarrages en même temps sur un onglet
+function syncCapture(tabId, host) {
+  const run = async () => {
+    let { effective } = await AS.load(host);
+    let on = String(tabId) in (await getCaptures());
+    let blocked = false;
+    if (!on && effective.capture === null && !AS.isNeutral(effective)) {
+      // En mode Auto : on laisse à la page le temps d'appliquer le réglage et de constater le blocage.
+      for (const wait of [450, 700]) {
+        await sleep(wait);
+        blocked = await pageBlocked(tabId);
+        if (blocked) break;
+      }
+      ({ effective } = await AS.load(host));
+      on = String(tabId) in (await getCaptures());
+    }
+    const want = AS.wantsCapture(effective, blocked, on);
+    if (want === on) return null;
+    if (want) {
+      const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+      await startCapture({ tabId, host, streamId });
+      return 'started';
+    }
+    await stopCapture(tabId);
+    return 'stopped';
+  };
+  const next = (syncing.get(tabId) || Promise.resolve()).catch(() => {}).then(run);
+  syncing.set(tabId, next);
+  next.catch(() => {}).then(() => { if (syncing.get(tabId) === next) syncing.delete(tabId); });
+  return next;
+}
+globalThis.__asSyncCapture = syncCapture; // aide au diagnostic
+
 /* ---------- Messages (pastille, capture) ---------- */
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -136,6 +192,8 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   for (const [tabId, host] of Object.entries(caps)) {
     if (!(AS.KEY_GLOBAL in changes) && !(AS.siteKey(host) in changes)) continue;
     const { effective } = await AS.load(host);
+    // « Non » (ou AmpliSon désactivé) : on rend le son natif à l'onglet.
+    if (!AS.wantsCapture(effective, true, true)) { await stopCapture(Number(tabId)).catch(() => {}); continue; }
     chrome.runtime.sendMessage({ target: 'offscreen', type: 'apply', tabId: Number(tabId), settings: effective }).catch(() => {});
   }
 });
@@ -150,6 +208,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   caps[tabId] = host;
   await setCaptures(caps);
   const { effective } = await AS.load(host);
+  // Le nouveau site n'a pas besoin de capture (réglages neutres, ou « Non ») : on arrête.
+  if (!AS.wantsCapture(effective, true, false)) { await stopCapture(tabId).catch(() => {}); return; }
   chrome.runtime.sendMessage({ target: 'offscreen', type: 'apply', tabId, settings: effective }).catch(() => {});
 });
 
@@ -194,7 +254,18 @@ chrome.commands.onCommand.addListener(async (command) => {
     }
 
     await AS.saveSite(host, next);
-    chrome.tabs.sendMessage(tab.id, { type: 'toast', text: message }).catch(() => {});
+    const toast = (text) => chrome.tabs.sendMessage(tab.id, { type: 'toast', text }).catch(() => {});
+    toast(message);
+
+    // Capture d'onglet native : démarre seule si la vidéo est protégée (Auto) ou « Oui » ; s'arrête si « Non ».
+    try {
+      const r = await syncCapture(tab.id, host);
+      if (r === 'started') toast('capture d’onglet activée');
+      else if (r === 'stopped') toast('capture d’onglet arrêtée');
+    } catch (e) {
+      toast('capture d’onglet impossible');
+      console.warn('AmpliSon : capture impossible', e);
+    }
   } catch (e) {
     console.warn('AmpliSon : commande impossible', e);
   }

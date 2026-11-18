@@ -72,8 +72,6 @@
         <p id="status" class="status">Recherche des médias…</p>
         <span id="clip" class="clip" title="Le signal frôle la saturation">CLIP</span>
       </div>
-      <button id="captureBtn" class="capture-btn" type="button" hidden>Activer le mode capture</button>
-      <p id="captureHint" class="hint small" hidden></p>
     </section>
 
     <!-- Onglets -->
@@ -81,6 +79,7 @@
       <button type="button" role="tab" data-tab="channels">Canaux</button>
       <button type="button" role="tab" data-tab="eq">Égaliseur</button>
       <button type="button" role="tab" data-tab="dynamics">Dynamique</button>
+      <button type="button" role="tab" data-tab="capture">Capture</button>
     </nav>
 
     <section class="card tab-card">
@@ -141,13 +140,22 @@
         </label>
       </div>
 
+      <div data-panel="capture" hidden>
+        <p class="sub">Pour Netflix et les vidéos que le navigateur protège : traite tout le son de l’onglet. Mémorisé avec les réglages du site.</p>
+        <div class="seg seg3" id="captureSeg" role="group" aria-label="Capture d’onglet">
+          <button type="button" data-capture="auto" title="Se déclenche seule quand la vidéo est protégée">Auto<small>si protégée</small></button>
+          <button type="button" data-capture="on" title="Toujours traiter tout l’onglet sur ce site">Oui<small>toujours</small></button>
+          <button type="button" data-capture="off" title="Ne jamais capturer l’onglet">Non<small>jamais</small></button>
+        </div>
+        <p id="captureHint" class="hint"></p>
+      </div>
+
     </section>
   </div>
 
   <footer class="foot">
     <button id="reset" type="button" class="link">Réinitialiser</button>
     <button id="inherit" type="button" class="link" hidden>Utiliser « Partout »</button>
-    <button id="captureLink" type="button" class="link" title="Traite tout le son de l'onglet : pour Netflix et les vidéos que le navigateur protège">Capture d'onglet</button>
     <span class="keys" title="Raccourcis : Alt+Maj+↑ / ↓ (volume), Alt+Maj+M (mono), Alt+Maj+P (on/off). Modifiables dans opera://extensions/shortcuts">⌨</span>
   </footer>
 </main>
