@@ -325,6 +325,22 @@
     toastTimer = setTimeout(() => toastHost && toastHost._box.classList.remove('on'), 1300);
   }
 
+  /* ---------- Plein écran en mode capture ---------- */
+
+  // Chromium traite un onglet capturé à part : le plein écran de la page reste « dans l'onglet » et la fenêtre du
+  // navigateur ne passe pas en plein écran. Le service worker met donc la fenêtre en plein écran à notre place,
+  // puis la remet dans son état d'avant quand la page quitte le plein écran.
+  let fullscreenSent = false;
+  function syncFullscreen() {
+    if (!IS_TOP) return; // un lecteur dans un iframe met l'iframe en plein écran : le document du haut le voit aussi
+    const on = !!document.fullscreenElement;
+    if (on && !captured) return; // traitement direct : le plein écran normal du navigateur fonctionne
+    if (on === fullscreenSent) return;
+    fullscreenSent = on;
+    try { chrome.runtime.sendMessage({ type: 'window-fullscreen', on }).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+  document.addEventListener('fullscreenchange', syncFullscreen);
+
   chrome.runtime.onMessage.addListener((msg) => {
     if (!msg) return;
     if (msg.type === 'toast') showToast(String(msg.text || ''));
@@ -332,6 +348,7 @@
       captured = !!msg.active;
       captureKnown = true;
       setSettings(settings); // réévalue : en mode capture on neutralise, sinon on reprend l'accrochage direct
+      syncFullscreen();      // la capture démarre peut-être alors que la page est déjà en plein écran
     }
   });
 

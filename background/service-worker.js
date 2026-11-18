@@ -147,6 +147,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
 
+  if (msg.type === 'window-fullscreen') {
+    // Onglet capturé : la page est « plein écran dans l'onglet » seulement. On met la fenêtre en plein écran,
+    // puis on la remet dans son état d'avant (normal / agrandie) à la sortie.
+    const windowId = sender.tab && sender.tab.windowId;
+    if (windowId == null) return;
+    (async () => {
+      const key = `as:fs:${windowId}`;
+      try {
+        if (msg.on) {
+          const win = await chrome.windows.get(windowId);
+          if (win.state === 'fullscreen') return; // déjà en plein écran (ou F11) : rien à faire
+          await chrome.storage.session.set({ [key]: win.state || 'normal' });
+          await chrome.windows.update(windowId, { state: 'fullscreen' });
+        } else {
+          const r = await chrome.storage.session.get(key);
+          if (!(key in r)) return;
+          await chrome.storage.session.remove(key);
+          await chrome.windows.update(windowId, { state: r[key] });
+        }
+      } catch (e) { /* fenêtre fermée entre-temps */ }
+    })();
+    return;
+  }
+
   if (msg.type === 'is-captured') {
     (async () => {
       const tabId = msg.tabId != null ? msg.tabId : sender.tab && sender.tab.id; // le popup précise l'onglet

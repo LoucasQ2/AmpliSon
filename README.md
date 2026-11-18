@@ -68,6 +68,8 @@ l'onglet. À savoir :
 - Le navigateur n'autorise la capture que lorsque vous **invoquez l'extension sur l'onglet** : un clic sur l'icône
   AmpliSon ou un raccourci clavier. Après un redémarrage du navigateur, rouvrez donc le panneau (ou appuyez sur un
   raccourci) une fois sur la vidéo.
+- **Plein écran** : sur un onglet capturé, le navigateur ne passe pas lui-même en plein écran (comportement de
+  Chromium). AmpliSon met alors la fenêtre en plein écran à sa place, puis la remet comme avant à la sortie.
 - Le son capturé peut avoir un **très léger retard** sur l'image.
 - Un seul traitement à la fois par onglet ; le traitement direct de la page se met en retrait automatiquement.
 
