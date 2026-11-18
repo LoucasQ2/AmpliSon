@@ -72,6 +72,8 @@
         <p id="status" class="status">Recherche des médias…</p>
         <span id="clip" class="clip" title="Le signal frôle la saturation">CLIP</span>
       </div>
+      <button id="captureBtn" class="capture-btn" type="button" hidden>Activer le mode capture</button>
+      <p id="captureHint" class="hint small" hidden></p>
     </section>
 
     <!-- Onglets -->
@@ -145,7 +147,8 @@
   <footer class="foot">
     <button id="reset" type="button" class="link">Réinitialiser</button>
     <button id="inherit" type="button" class="link" hidden>Utiliser « Partout »</button>
-    <span class="keys" title="Raccourcis modifiables dans opera://extensions/shortcuts">Alt+Maj+↑/↓ · M · P</span>
+    <button id="captureLink" type="button" class="link" title="Traite tout le son de l'onglet : pour Netflix et les vidéos que le navigateur protège">Capture d'onglet</button>
+    <span class="keys" title="Raccourcis : Alt+Maj+↑ / ↓ (volume), Alt+Maj+M (mono), Alt+Maj+P (on/off). Modifiables dans opera://extensions/shortcuts">⌨</span>
   </footer>
 </main>
 <script src="../shared/settings.js"></script>

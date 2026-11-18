@@ -1,26 +1,164 @@
-/* AmpliSon — service worker : pastille de l'icône, raccourcis clavier, injection à l'installation.
- * Aucun état en mémoire : tout est dans chrome.storage. */
+/* AmpliSon — service worker : pastille de l'icône, raccourcis clavier, mode capture d'onglet,
+ * injection à l'installation. Aucun état en mémoire : tout est dans chrome.storage. */
 importScripts('../shared/settings.js');
 
 const AS = globalThis.AmpliSon;
 const CONTENT_FILES = ['shared/settings.js', 'content/engine.js', 'content/content.js'];
+const OFFSCREEN_URL = 'offscreen/offscreen.html';
+const KEY_CAPTURES = 'as:captures'; // chrome.storage.session : { [tabId]: hôte }
 
-/* ---- Pastille (badge) de l'icône, envoyée par le script de contenu de la page principale ---- */
-chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (!msg || msg.type !== 'badge' || !sender.tab || sender.tab.id == null) return;
-  (async () => {
-    const tabId = sender.tab.id;
-    try {
-      await chrome.action.setBadgeText({ tabId, text: msg.text || '' });
-      if (msg.text) {
-        await chrome.action.setBadgeBackgroundColor({ tabId, color: msg.tone === 'hot' ? '#ff2a5f' : '#3b4260' });
-        if (chrome.action.setBadgeTextColor) await chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' });
+/* ---------- Onglets en mode capture ---------- */
+
+async function getCaptures() {
+  const r = await chrome.storage.session.get(KEY_CAPTURES);
+  return r[KEY_CAPTURES] || {};
+}
+async function setCaptures(caps) {
+  await chrome.storage.session.set({ [KEY_CAPTURES]: caps });
+}
+async function notifyTab(tabId, active) {
+  try { await chrome.tabs.sendMessage(tabId, { type: 'capture-state', active }); } catch (e) { /* pas de script dans l'onglet */ }
+}
+
+let creatingOffscreen = null;
+async function ensureOffscreen() {
+  const existing = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+  if (existing.length) return;
+  if (!creatingOffscreen) {
+    creatingOffscreen = chrome.offscreen.createDocument({
+      url: OFFSCREEN_URL,
+      reasons: ['USER_MEDIA'],
+      justification: "Traiter l'audio capturé d'un onglet (amplification, mono, égaliseur) puis le rejouer."
+    }).finally(() => { creatingOffscreen = null; });
+  }
+  await creatingOffscreen;
+}
+
+// Le document hors écran vient d'être créé : on attend qu'il écoute les messages.
+async function toOffscreen(message) {
+  let lastError;
+  for (let i = 0; i < 15; i++) {
+    try { return await chrome.runtime.sendMessage({ target: 'offscreen', ...message }); }
+    catch (e) { lastError = e; await new Promise((r) => setTimeout(r, 100)); }
+  }
+  throw lastError;
+}
+
+async function closeOffscreenIfIdle() {
+  const caps = await getCaptures();
+  if (Object.keys(caps).length) return;
+  try { await chrome.offscreen.closeDocument(); } catch (e) { /* déjà fermé */ }
+}
+
+async function startCapture({ tabId, host, streamId }) {
+  await ensureOffscreen();
+  const { effective } = await AS.load(host);
+  const r = await toOffscreen({ type: 'start', tabId, streamId, settings: effective });
+  if (!r || !r.ok) throw new Error((r && r.error) || 'Capture impossible');
+  const caps = await getCaptures();
+  caps[tabId] = host;
+  await setCaptures(caps);
+  await notifyTab(tabId, true);
+}
+
+async function stopCapture(tabId) {
+  const caps = await getCaptures();
+  if (!(tabId in caps)) return;
+  delete caps[tabId];
+  await setCaptures(caps);
+  try { await toOffscreen({ type: 'stop', tabId }); } catch (e) { /* document déjà fermé */ }
+  await notifyTab(tabId, false);
+  await closeOffscreenIfIdle();
+}
+
+/* ---------- Messages (pastille, capture) ---------- */
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.target === 'offscreen') return;
+
+  if (msg.type === 'badge') {
+    if (!sender.tab || sender.tab.id == null) return;
+    (async () => {
+      const tabId = sender.tab.id;
+      try {
+        await chrome.action.setBadgeText({ tabId, text: msg.text || '' });
+        if (msg.text) {
+          await chrome.action.setBadgeBackgroundColor({ tabId, color: msg.tone === 'hot' ? '#ff2a5f' : '#3b4260' });
+          if (chrome.action.setBadgeTextColor) await chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' });
+        }
+      } catch (e) { /* onglet fermé entre-temps */ }
+    })();
+    return;
+  }
+
+  if (msg.type === 'is-captured') {
+    (async () => {
+      const tabId = msg.tabId != null ? msg.tabId : sender.tab && sender.tab.id; // le popup précise l'onglet
+      const caps = await getCaptures();
+      sendResponse({ captured: tabId != null && String(tabId) in caps });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'capture-start') {
+    (async () => {
+      try { await startCapture(msg); sendResponse({ ok: true }); }
+      catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'capture-stop') {
+    (async () => {
+      try { await stopCapture(msg.tabId); sendResponse({ ok: true }); }
+      catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'capture-ended') { // l'onglet a cessé d'être capturé (fermé, flux coupé)
+    (async () => {
+      const caps = await getCaptures();
+      if (msg.tabId in caps) {
+        delete caps[msg.tabId];
+        await setCaptures(caps);
+        await notifyTab(msg.tabId, false);
       }
-    } catch (e) { /* onglet fermé entre-temps */ }
-  })();
+      await closeOffscreenIfIdle();
+    })();
+  }
 });
 
-/* ---- Raccourcis clavier ---- */
+// Un réglage change : on le transmet aux onglets capturés.
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local') return;
+  const caps = await getCaptures();
+  for (const [tabId, host] of Object.entries(caps)) {
+    if (!(AS.KEY_GLOBAL in changes) && !(AS.siteKey(host) in changes)) continue;
+    const { effective } = await AS.load(host);
+    chrome.runtime.sendMessage({ target: 'offscreen', type: 'apply', tabId: Number(tabId), settings: effective }).catch(() => {});
+  }
+});
+
+// L'onglet capturé change de site : on applique les réglages du nouveau site.
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (!changeInfo.url) return;
+  const caps = await getCaptures();
+  if (!(tabId in caps)) return;
+  const host = AS.hostFromUrl(changeInfo.url);
+  if (!host || host === caps[tabId]) return;
+  caps[tabId] = host;
+  await setCaptures(caps);
+  const { effective } = await AS.load(host);
+  chrome.runtime.sendMessage({ target: 'offscreen', type: 'apply', tabId, settings: effective }).catch(() => {});
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const caps = await getCaptures();
+  if (tabId in caps) await stopCapture(tabId);
+});
+
+/* ---------- Raccourcis clavier ---------- */
 chrome.commands.onCommand.addListener(async (command) => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -62,7 +200,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-/* ---- À l'installation / mise à jour : brancher les onglets déjà ouverts (sans devoir les recharger) ---- */
+/* ---------- À l'installation / mise à jour : brancher les onglets déjà ouverts (sans devoir les recharger) ---------- */
 chrome.runtime.onInstalled.addListener(async () => {
   try {
     const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*', 'file:///*'] });

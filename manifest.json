@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AmpliSon – Volume Booster",
   "short_name": "AmpliSon",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Amplifiez le son des vidéos au-delà de 100 %, passez en mono, égaliseur, compresseur de dialogues et réglages par site.",
   "minimum_chrome_version": "110",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuqUKjyK4jgIb8crYkQWBZsim1d2srH/MnccFBZ4I2+yOjme96Im4g7LLxZeiyvLBkEbjOa+DzobNdpHqWd5zQfleR4a+yF82uTvwa3+G5FvB/IOw+DYRb6CrmRuxGJWV9ERZda9CYoxy5dvP7X0v4aRMnAP5GCTDI7EvooSl4peztPyVCtJWgFmh7rhQRNaF3HbDqi4DUJWZqLZ19gbX/gvJR+AhRhig9Iy6JGRz2hqndD3rW3pTSeyxfpotcZxNrHUsddCSAPoeCbzSAtS27Y8yX+dbfF1upGswL3NtInyy6nIGBJOYKRV/uBb2c2h9Cv1WdJsA/gbUYD2lYA5nqwIDAQAB",
@@ -24,7 +24,7 @@
   "background": {
     "service_worker": "background/service-worker.js"
   },
-  "permissions": ["storage", "scripting"],
+  "permissions": ["storage", "scripting", "tabCapture", "offscreen", "activeTab"],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {

@@ -56,7 +56,8 @@
     balance: $('#balance'), balanceVal: $('#balanceVal'),
     bass: $('#bass'), voice: $('#voice'), treble: $('#treble'),
     limiter: $('#limiter'), reset: $('#reset'), inherit: $('#inherit'),
-    status: $('#status'), clip: $('#clip'), marks: $('#marks')
+    status: $('#status'), clip: $('#clip'), marks: $('#marks'),
+    captureBtn: $('#captureBtn'), captureLink: $('#captureLink'), captureHint: $('#captureHint')
   };
 
   function paintRange(input) {
@@ -180,6 +181,9 @@
     $$('[data-dynamics]').forEach((b) => b.addEventListener('click', () => update({ dynamics: b.dataset.dynamics })));
     el.limiter.addEventListener('change', () => update({ limiter: el.limiter.checked }));
 
+    el.captureBtn.addEventListener('click', toggleCapture);
+    el.captureLink.addEventListener('click', toggleCapture);
+
     el.reset.addEventListener('click', () => update({ ...AS.DEFAULTS }));
     el.inherit.addEventListener('click', async () => {
       if (!state.host) return;
@@ -250,6 +254,73 @@
     }
   }
 
+  /* ---------- Mode capture d'onglet ---------- */
+
+  // Pour les vidéos que le navigateur interdit de traiter directement (DRM comme Netflix, autre domaine) :
+  // on capture tout le son de l'onglet, on le traite, puis on le rejoue.
+  const capture = { on: false, pending: false, error: '' };
+  const capLevels = { port: null, lastTry: 0, t: 0, rmsL: 0, rmsR: 0, peakL: 0, peakR: 0 };
+
+  async function pollCaptured() {
+    if (!state.tab || !state.host || capture.pending) return;
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'is-captured', tabId: state.tab.id });
+      capture.on = !!(r && r.captured);
+    } catch (e) { /* service worker en cours de réveil */ }
+  }
+
+  function ensureCapturePort(now) {
+    if (capLevels.port || now - capLevels.lastTry < 500 || !state.tab) return;
+    capLevels.lastTry = now;
+    const port = chrome.runtime.connect({ name: `amplison-capture-meter:${state.tab.id}` });
+    capLevels.port = port;
+    port.onMessage.addListener((m) => {
+      if (m && m.type === 'levels') Object.assign(capLevels, { rmsL: m.rmsL, rmsR: m.rmsR, peakL: m.peakL, peakR: m.peakR, t: performance.now() });
+    });
+    port.onDisconnect.addListener(() => { void chrome.runtime.lastError; capLevels.port = null; });
+  }
+
+  async function toggleCapture() {
+    if (capture.pending || !state.tab || !state.host) return;
+    capture.pending = true;
+    capture.error = '';
+    try {
+      if (capture.on) {
+        const r = await chrome.runtime.sendMessage({ type: 'capture-stop', tabId: state.tab.id });
+        if (!r || !r.ok) throw new Error(r && r.error);
+        capture.on = false;
+      } else {
+        // Doit être appelé ici (popup ouvert = extension « invoquée » sur cet onglet).
+        const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: state.tab.id });
+        const r = await chrome.runtime.sendMessage({ type: 'capture-start', tabId: state.tab.id, host: state.host, streamId });
+        if (!r || !r.ok) throw new Error(r && r.error);
+        capture.on = true;
+      }
+    } catch (e) {
+      capture.error = String((e && e.message) || e || 'Capture impossible').replace(/^Error: /, '');
+    }
+    capture.pending = false;
+    renderCapture(lastAgg);
+  }
+
+  let lastAgg = { blockedCors: 0, blockedDrm: 0, blockedBusy: 0 };
+  function renderCapture(a) {
+    const blocked = a.blockedCors + a.blockedDrm + a.blockedBusy > 0;
+    const show = !!state.host && (capture.on || blocked || !!capture.error);
+    el.captureBtn.hidden = !show;
+    el.captureBtn.disabled = capture.pending;
+    el.captureBtn.classList.toggle('on', capture.on);
+    el.captureBtn.textContent = capture.pending ? '…' : capture.on ? 'Arrêter la capture d’onglet' : 'Activer le mode capture';
+    el.captureLink.textContent = capture.on ? 'Arrêter la capture' : 'Capture d’onglet';
+    el.captureLink.disabled = capture.pending || !state.host;
+    el.captureHint.hidden = !show;
+    el.captureHint.textContent = capture.error
+      ? `Impossible : ${capture.error}`
+      : capture.on
+        ? 'Tout le son de l’onglet passe par AmpliSon.'
+        : 'Traite tout le son de l’onglet. Un léger décalage son/image est possible.';
+  }
+
   const toPct = (v) => {
     const db = 20 * Math.log10(Math.max(v, 1e-5));
     return Math.min(100, Math.max(0, ((db + 60) / 60) * 100));
@@ -267,6 +338,12 @@
       a.playing += f.playing; a.needGesture = a.needGesture || f.needGesture;
       a.rmsL = Math.max(a.rmsL, f.rmsL); a.rmsR = Math.max(a.rmsR, f.rmsR);
       a.peakL = Math.max(a.peakL, f.peakL); a.peakR = Math.max(a.peakR, f.peakR);
+    }
+    // En mode capture, les niveaux viennent du document hors écran (tout l'onglet).
+    if (capture.on) {
+      ensureCapturePort(now);
+      if (now - capLevels.t < 800) { a.rmsL = capLevels.rmsL; a.rmsR = capLevels.rmsR; a.peakL = capLevels.peakL; a.peakR = capLevels.peakR; }
+      else { a.rmsL = a.rmsR = a.peakL = a.peakR = 0; }
     }
 
     const tl = toPct(a.rmsL), tr = toPct(a.rmsR);
@@ -294,8 +371,11 @@
 
   function setStatus(a) {
     let text, cls = '';
+    lastAgg = a;
+    renderCapture(a);
     const n = (k, one, many) => `${k} ${k > 1 ? many : one}`;
     if (!state.host) { text = 'Ouvrez une page web pour utiliser AmpliSon.'; }
+    else if (capture.on) { text = '● Mode capture actif · tout l’onglet est traité'; cls = 'ok'; }
     else if (state.blocked) { text = 'Cette page interdit les extensions : AmpliSon ne peut pas agir ici.'; cls = 'warn'; }
     else if (!frames.size) { text = 'Branchement sur la page…'; }
     else if (a.hooked > 0) {
@@ -340,6 +420,8 @@
     selectTab((ui[AS.KEY_UI] && ui[AS.KEY_UI].tab) || 'channels', false);
     render();
     connectMeters();
+    pollCaptured();
+    setInterval(pollCaptured, 700);
     requestAnimationFrame(frame);
   }
 

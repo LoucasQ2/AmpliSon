@@ -23,6 +23,8 @@
   let scanTimer = 0, sweepTimer = 0;
   let gestureArmed = false;
   let badgeSent = '';
+  let captured = false;         // l'onglet est traité par le mode capture
+  let captureKnown = false;
 
   const known = new Set();      // médias vus dans ce frame
   const chains = new Map();     // média → AudioChain
@@ -191,7 +193,7 @@
       try { src = c.createMediaElementSource(el); }
       catch (e) { blocked.set(el, 'busy'); return; } // déjà capté par la page elle-même
       const chain = new AS.AudioChain(c, src);
-      chain.apply(settings, true);
+      chain.apply(pageSettings(), true);
       chains.set(el, chain);
       lastSeen.set(el, Date.now());
     } catch (e) {
@@ -203,18 +205,31 @@
 
   /* ---------- Réglages ---------- */
 
+  // En mode capture d'onglet, le traitement est fait pour tout l'onglet : la page ne doit rien ajouter.
+  const pageSettings = () => (captured ? Object.assign({}, settings, { enabled: false }) : settings);
+
   function setSettings(next) {
     settings = next;
-    const nowActive = !AS.isNeutral(next);
-    for (const chain of chains.values()) chain.apply(next);
+    const eff = pageSettings();
+    const nowActive = !AS.isNeutral(eff);
+    for (const chain of chains.values()) chain.apply(eff);
     if (nowActive && !active) { active = true; start(); }
     else if (!nowActive && active) { active = false; stop(); }
     reportBadge();
   }
 
+  async function queryCaptured() {
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'is-captured' });
+      captured = !!(r && r.captured);
+    } catch (e) { /* service worker injoignable : on suppose non capturé */ }
+    captureKnown = true;
+  }
+
   async function refresh() {
     try {
       const { effective } = await AS.load(HOST);
+      if (!captureKnown && !AS.isNeutral(effective)) await queryCaptured();
       setSettings(effective);
     } catch (e) { /* contexte invalidé (extension rechargée) */ }
   }
@@ -254,7 +269,7 @@
     return {
       type: 'status', id: FRAME_ID, top: IS_TOP, host: HOST,
       found: known.size, hooked: chains.size, blockedCors, blockedBusy, blockedDrm, playing,
-      needGesture: needGesture && known.size > 0, ctx: ctx ? ctx.state : 'none',
+      needGesture: needGesture && known.size > 0, ctx: ctx ? ctx.state : 'none', captured,
       rmsL, rmsR, peakL, peakR
     };
   }
@@ -311,7 +326,13 @@
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === 'toast') showToast(String(msg.text || ''));
+    if (!msg) return;
+    if (msg.type === 'toast') showToast(String(msg.text || ''));
+    else if (msg.type === 'capture-state') {
+      captured = !!msg.active;
+      captureKnown = true;
+      setSettings(settings); // réévalue : en mode capture on neutralise, sinon on reprend l'accrochage direct
+    }
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
