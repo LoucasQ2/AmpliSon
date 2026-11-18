@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "AmpliSon – Volume Booster",
+  "short_name": "AmpliSon",
+  "version": "1.0.0",
+  "description": "Amplifiez le son des vidéos au-delà de 100 %, passez en mono, égaliseur, compresseur de dialogues et réglages par site.",
+  "minimum_chrome_version": "110",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuqUKjyK4jgIb8crYkQWBZsim1d2srH/MnccFBZ4I2+yOjme96Im4g7LLxZeiyvLBkEbjOa+DzobNdpHqWd5zQfleR4a+yF82uTvwa3+G5FvB/IOw+DYRb6CrmRuxGJWV9ERZda9CYoxy5dvP7X0v4aRMnAP5GCTDI7EvooSl4peztPyVCtJWgFmh7rhQRNaF3HbDqi4DUJWZqLZ19gbX/gvJR+AhRhig9Iy6JGRz2hqndD3rW3pTSeyxfpotcZxNrHUsddCSAPoeCbzSAtS27Y8yX+dbfF1upGswL3NtInyy6nIGBJOYKRV/uBb2c2h9Cv1WdJsA/gbUYD2lYA5nqwIDAQAB",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "AmpliSon – Volume Booster",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["shared/settings.js", "content/engine.js", "content/content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "commands": {
+    "boost-up": {
+      "suggested_key": { "default": "Alt+Shift+Up" },
+      "description": "Augmenter le volume (+25 %)"
+    },
+    "boost-down": {
+      "suggested_key": { "default": "Alt+Shift+Down" },
+      "description": "Diminuer le volume (−25 %)"
+    },
+    "toggle-mono": {
+      "suggested_key": { "default": "Alt+Shift+M" },
+      "description": "Basculer stéréo / mono"
+    },
+    "toggle-power": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Activer / désactiver AmpliSon sur ce site"
+    }
+  }
+}

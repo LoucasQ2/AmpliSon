@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AmpliSon</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main id="app" class="app">
+
+  <header class="top">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 100 100" aria-hidden="true">
+        <defs>
+          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ff4270"/><stop offset="1" stop-color="#a80026"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="24" fill="url(#lg)"/>
+        <path d="M17 40h14l18-16v52L31 60H17z" fill="#fff"/>
+        <path d="M61.8 37.3A18 18 0 0 1 61.8 62.7M71.9 29.1A31 31 0 0 1 71.9 70.9" fill="none" stroke="#fff" stroke-width="6.5"/>
+      </svg>
+      <div class="brand-text">
+        <h1>AmpliSon</h1>
+        <span id="host" class="host">…</span>
+      </div>
+    </div>
+    <button id="power" class="power" type="button" role="switch" aria-checked="true" title="Activer / désactiver (Alt+Maj+P)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.6a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+
+  <div class="scope-wrap">
+    <div class="scope" role="group" aria-label="Portée des réglages">
+      <button type="button" data-scope="site">Ce site</button>
+      <button type="button" data-scope="global">Partout</button>
+    </div>
+    <p id="scopeNote" class="note"></p>
+  </div>
+
+  <div id="panel" class="panel">
+
+    <!-- Volume -->
+    <section class="card boost-card">
+      <div class="readout-row">
+        <button id="boostMinus" class="step" type="button" title="−10 %" aria-label="Diminuer de 10 %">−</button>
+        <div id="readout" class="readout" data-zone="low"><b id="boostVal">100</b><small>%</small></div>
+        <button id="boostPlus" class="step" type="button" title="+10 %" aria-label="Augmenter de 10 %">+</button>
+      </div>
+
+      <div class="gauge">
+        <input id="boost" class="range range-boost" type="range" min="0" max="600" step="5" value="100" aria-label="Volume en pourcentage">
+        <div id="marks" class="marks" aria-hidden="true"></div>
+      </div>
+
+      <div class="chips" id="chips">
+        <button type="button" class="chip" data-boost="50">50</button>
+        <button type="button" class="chip" data-boost="100">100</button>
+        <button type="button" class="chip" data-boost="200">200</button>
+        <button type="button" class="chip" data-boost="300">300</button>
+        <button type="button" class="chip" data-boost="400">400</button>
+        <button type="button" class="chip" data-boost="600">600</button>
+      </div>
+      <p id="boostHint" class="hint"></p>
+
+      <div class="meters" aria-label="Niveaux de sortie">
+        <div class="meter"><span class="lbl">G</span><div class="bar"><i id="fillL" class="fill"></i><i id="pkL" class="pk"></i></div><span id="dbL" class="db">−∞</span></div>
+        <div class="meter"><span class="lbl">D</span><div class="bar"><i id="fillR" class="fill"></i><i id="pkR" class="pk"></i></div><span id="dbR" class="db">−∞</span></div>
+      </div>
+      <div class="status-row">
+        <p id="status" class="status">Recherche des médias…</p>
+        <span id="clip" class="clip" title="Le signal frôle la saturation">CLIP</span>
+      </div>
+    </section>
+
+    <!-- Onglets -->
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="channels">Canaux</button>
+      <button type="button" role="tab" data-tab="eq">Égaliseur</button>
+      <button type="button" role="tab" data-tab="dynamics">Dynamique</button>
+    </nav>
+
+    <section class="card tab-card">
+
+      <div data-panel="channels">
+        <div class="seg seg5" id="channels">
+          <button type="button" data-channel="stereo" title="Son d'origine">
+            <svg viewBox="0 0 40 16"><circle cx="11" cy="8" r="4.5"/><circle cx="29" cy="8" r="4.5"/></svg>Stéréo
+          </button>
+          <button type="button" data-channel="mono" title="Mélange gauche + droite : le son sort des deux côtés">
+            <svg viewBox="0 0 40 16"><circle cx="20" cy="8" r="6.5"/><circle class="ring" cx="20" cy="8" r="9.5"/></svg>Mono
+          </button>
+          <button type="button" data-channel="left" title="Copie le canal gauche sur les deux oreilles">
+            <svg viewBox="0 0 40 16"><circle cx="9" cy="8" r="4.5"/><path class="arrow" d="M17 8h10m-3-3l3 3-3 3"/><circle class="hollow" cx="33" cy="8" r="4"/></svg>Gauche
+          </button>
+          <button type="button" data-channel="right" title="Copie le canal droit sur les deux oreilles">
+            <svg viewBox="0 0 40 16"><circle class="hollow" cx="7" cy="8" r="4"/><path class="arrow" d="M23 8H13m3-3l-3 3 3 3"/><circle cx="31" cy="8" r="4.5"/></svg>Droite
+          </button>
+          <button type="button" data-channel="swap" title="Inverse la gauche et la droite">
+            <svg viewBox="0 0 40 16"><circle cx="7" cy="8" r="3.8"/><path class="arrow" d="M14 5.5h12m-3-2.5l3 2.5-3 2.5M26 10.5H14m3-2.5l-3 2.5 3 2.5"/><circle cx="33" cy="8" r="3.8"/></svg>Inversé
+          </button>
+        </div>
+        <div class="row">
+          <span class="row-label">Balance</span>
+          <input id="balance" class="range range-center" type="range" min="-100" max="100" step="5" value="0" data-center="0" aria-label="Balance gauche droite">
+          <span id="balanceVal" class="val">Centre</span>
+        </div>
+        <p class="hint">Le son ne sort que d'un côté ? Choisissez <b>Mono</b>.</p>
+      </div>
+
+      <div data-panel="eq" hidden>
+        <div class="presets" id="presets">
+          <button type="button" class="chip" data-preset="flat">Normal</button>
+          <button type="button" class="chip" data-preset="voice">Voix</button>
+          <button type="button" class="chip" data-preset="cinema">Cinéma</button>
+          <button type="button" class="chip" data-preset="bass">Graves+</button>
+          <button type="button" class="chip" data-preset="night">Nuit</button>
+        </div>
+        <div class="row"><span class="row-label">Graves</span>
+          <input id="bass" class="range range-center" type="range" min="-12" max="12" step="1" value="0" data-center="0" aria-label="Graves"><span id="bassVal" class="val">0 dB</span></div>
+        <div class="row"><span class="row-label">Voix</span>
+          <input id="voice" class="range range-center" type="range" min="-12" max="12" step="1" value="0" data-center="0" aria-label="Voix"><span id="voiceVal" class="val">0 dB</span></div>
+        <div class="row"><span class="row-label">Aigus</span>
+          <input id="treble" class="range range-center" type="range" min="-12" max="12" step="1" value="0" data-center="0" aria-label="Aigus"><span id="trebleVal" class="val">0 dB</span></div>
+      </div>
+
+      <div data-panel="dynamics" hidden>
+        <p class="sub">Compresseur « mode nuit » : rapproche les dialogues faibles des scènes bruyantes.</p>
+        <div class="seg seg4" id="dynamics">
+          <button type="button" data-dynamics="off">Aucun</button>
+          <button type="button" data-dynamics="light">Léger</button>
+          <button type="button" data-dynamics="medium">Moyen</button>
+          <button type="button" data-dynamics="strong">Fort</button>
+        </div>
+        <label class="switch-row" for="limiter">
+          <span><b>Limiteur anti-saturation</b><small>Arrondit les pics quand le son est très amplifié</small></span>
+          <input id="limiter" type="checkbox" class="switch">
+        </label>
+      </div>
+
+    </section>
+  </div>
+
+  <footer class="foot">
+    <button id="reset" type="button" class="link">Réinitialiser</button>
+    <button id="inherit" type="button" class="link" hidden>Utiliser « Partout »</button>
+    <span class="keys" title="Raccourcis modifiables dans opera://extensions/shortcuts">Alt+Maj+↑/↓ · M · P</span>
+  </footer>
+</main>
+<script src="../shared/settings.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
