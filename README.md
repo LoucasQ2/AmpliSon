@@ -88,3 +88,7 @@ l'onglet. À savoir :
 - `tools/make-icons.js` : régénère les icônes (`node tools/make-icons.js`).
 
 Aucune donnée n'est envoyée nulle part : tout reste en local dans le navigateur.
+
+## Licence
+
+Distribué sous licence [MIT](LICENSE).
